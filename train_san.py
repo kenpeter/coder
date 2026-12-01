@@ -9,7 +9,7 @@ Checkpointing follows the user rule: NEVER save best.pt — always latest (resum
 always from latest). Dataset: flat farm (_shards_final) by default, or the
 stratifed domain-tiered curriculum (ported from small) via --curriculum.
 """
-import argparse, json, math, os, random, time
+import argparse, json, math, os, random, subprocess, sys, time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -94,16 +94,20 @@ def build_dataloader(cfg, is_val=False, start_step=0):
 
 SHARD_DIRS = {
     "code_easy":   Path("/home/kenpeter/work/data/_shards_final/_shards_code_easy"),
+    "code_easy_cot": Path("/home/kenpeter/work/data/_shards_final/_shards_code_easy_cot"),
     "code_mid":    Path("/home/kenpeter/work/data/_shards_final/_shards_code_medium"),
+    "code_mid_cot": Path("/home/kenpeter/work/data/_shards_final/_shards_code_medium_cot"),
     "code_hard":   Path("/home/kenpeter/work/data/_shards_final/_shards_code_hard"),
+    "code_hard_cot": Path("/home/kenpeter/work/data/_shards_final/_shards_code_hard_cot"),
     "code_gold":   Path("/home/kenpeter/work/data/_shards_final/_shards_code_gold"),
+    "code_gold_cot": Path("/home/kenpeter/work/data/_shards_final/_shards_code_gold_cot"),
 }
 
 CURRICULUM_UPDATE_INTERVAL = 2000  # steps between ratio rebuilds
 
-EASY_SPLIT = {"code_easy": 1.0}
-MED_SPLIT  = {"code_mid": 1.0}
-HARD_SPLIT = {"code_hard": 0.7, "code_gold": 0.3}
+EASY_SPLIT = {"code_easy": 1.0, "code_easy_cot": 0.5}
+MED_SPLIT  = {"code_mid": 1.0, "code_mid_cot": 1.0}
+HARD_SPLIT = {"code_hard": 0.7, "code_hard_cot": 0.3, "code_gold": 0.3, "code_gold_cot": 0.4}
 
 DOMAIN_TIER = {}
 for _d in EASY_SPLIT:   DOMAIN_TIER[_d] = "_easy"
@@ -601,7 +605,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     torch.backends.cudnn.benchmark = True
 
-    tokenizer = AutoTokenizer.from_pretrained("HuggingFaceTB/SmolLM2-135M",
+    tokenizer = AutoTokenizer.from_pretrained("bigcode/starcoder2-7b",
                                               trust_remote_code=True)
     print(f"Tokenizer vocab: {len(tokenizer)}")
 
@@ -673,7 +677,11 @@ def main():
         tmp = latest_path + ".tmp"
         torch.save(state, tmp)
         os.replace(tmp, latest_path)
+        # Save 2 copies: main + backup (single backup policy, no dated copies)
+        backup_path = os.path.join(cfg.checkpoint_dir, "san_latest_backup.pt")
+        shutil.copy2(latest_path, backup_path)
         print(f"  💾 saved latest (step {step}) -> {latest_path}")
+        print(f"  📋 backup -> {backup_path}")
 
     t0 = time.time()
     running = 0.0
@@ -764,6 +772,57 @@ def main():
 
         if step % cfg.save_every == 0 or step == cfg.max_steps:
             save_checkpoint(step)
+
+        # ---- HumanEval@30 every 10K steps with AI-driven RSI (item 4) ----
+        if step % 10000 == 0:
+            eval_out = f"eval_results/humaneval_step{step}.json"
+            rsi_state_path = "eval_results/rsi_state.json"
+            try:
+                # 1. Run HumanEval@30 on current checkpoint
+                result = subprocess.run(
+                    [sys.executable, "eval_code.py", "--checkpoint",
+                     f"checkpoints/san/san_latest.pt",
+                     "--limit", "30", "--samples", "1", "--temperature", "0.0",
+                     "--max-new-tokens", "256", "--timeout", "10", "--device", "cuda",
+                     "--out", eval_out],
+                    capture_output=True, text=True, timeout=300,
+                    cwd=os.path.dirname(os.path.abspath(__file__))
+                )
+                pass1 = None
+                failures = []
+                for line in result.stdout.splitlines():
+                    if "pass@1:" in line:
+                        try:
+                            pass1 = float(line.split("pass@1:")[1].strip().split()[0])
+                        except Exception:
+                            pass
+                    if "pass@1:" in line or "SUMMARY" in line or "syntax_valid_rate:" in line:
+                        print(f"  [EVAL @ {step}] {line.strip()}", flush=True)
+
+                # 2. Load failure details from eval output
+                if os.path.exists(eval_out):
+                    try:
+                        with open(eval_out) as f:
+                            eval_data = json.load(f)
+                        for r in eval_data.get("results", []):
+                            for s in r.get("samples", []):
+                                if not s.get("passed"):
+                                    failures.append({
+                                        "task_id": r.get("task_id", ""),
+                                        "completion": s.get("completion", ""),
+                                        "syntax_ok": s.get("syntax_ok", False),
+                                        "error": str(s.get("log", "N/A"))[:300],
+                                    })
+                    except Exception:
+                        pass
+
+                # 3. RSI (Recursive Self-Improvement) is now handled by cron every 30 minutes
+                #    via rsi_step.py — not embedded in training loop to avoid
+                #    concurrent edits to san_latest.pt.
+                print(f"  [RSI] Skipping step-based edit (cron runs every 30 min via rsi_step.py)", flush=True)
+
+            except Exception as e:
+                print(f"  [EVAL @ {step}] failed: {e}", flush=True)
 
     print("✅ done")
 
