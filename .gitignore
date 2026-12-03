@@ -11,6 +11,7 @@ _smoke/
 
 # training artifacts (large / regenerated)
 checkpoints/
+checkpoints_backup/
 *.log
 eval_data/
 eval_results/
