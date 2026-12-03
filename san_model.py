@@ -161,6 +161,12 @@ class HadamardMLP(nn.Module):
         self.d1 = nn.Parameter(torch.ones(n).to(dtype))
         self.d2 = nn.Parameter(torch.ones(n).to(dtype))
         self.d3 = nn.Parameter(torch.full((n,), 0.02).to(dtype))
+        # ---- dense FFN branch (learned, improves reasoning) ----
+        self.ffn_w1 = nn.Parameter(torch.empty(d_model, 2 * d_model).to(dtype))
+        self.ffn_w2 = nn.Parameter(torch.empty(2 * d_model, d_model).to(dtype))
+        nn.init.normal_(self.ffn_w1, 0, _STD)
+        nn.init.normal_(self.ffn_w2, 0, _STD / math.sqrt(2))
+        self.ffn_gate = nn.Parameter(torch.full((), -5.0))  # sigmoid(-5)≈0 → pure Hadamard at start
 
     def forward(self, x):
         n, d = self.n, self.d_model
@@ -168,7 +174,12 @@ class HadamardMLP(nn.Module):
         z = self.d1 * z.to(self.dtype)
         z = z @ self.H
         z = F.silu(self.d2 * z) @ self.H
-        return (self.d3 * z)[..., :d]
+        had_out = (self.d3 * z)[..., :d]
+        # ---- dense FFN ----
+        f = F.silu(x @ self.ffn_w1) @ self.ffn_w2
+        # ---- combine ----
+        g = torch.sigmoid(self.ffn_gate)
+        return (1.0 - g) * had_out + g * f
 
 
 class Engram(nn.Module):

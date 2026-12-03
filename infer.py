@@ -16,6 +16,9 @@ from transformers import AutoTokenizer
 from san_model import SANConfig, SimpleAttentionNetwork
 
 DEFAULT_CKPT = "checkpoints/san/san_latest.pt"
+# MUST match train_san.py:604 (StarCoder2-7b). A different BPE with the same vocab
+# size still assigns completely different token IDs (measured 0/125 agreement on a
+# HumanEval prompt) -> the model sees garbage and emits EOS.
 DEFAULT_TOKENIZER = "bigcode/starcoder2-7b"
 
 # Architecture keys we copy from the training config.

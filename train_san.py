@@ -9,7 +9,7 @@ Checkpointing follows the user rule: NEVER save best.pt — always latest (resum
 always from latest). Dataset: flat farm (_shards_final) by default, or the
 stratifed domain-tiered curriculum (ported from small) via --curriculum.
 """
-import argparse, json, math, os, random, subprocess, sys, time
+import argparse, json, math, os, random, subprocess, sys, time, shutil
 from dataclasses import dataclass
 from pathlib import Path
 

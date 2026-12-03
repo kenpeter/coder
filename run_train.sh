@@ -11,7 +11,8 @@ LOG=/home/kenpeter/work/coder/train_san.log
 echo "=== training launch $(date) ===" | tee -a "$LOG"
 
 # Resume from the real checkpoint (NOT the x-small default dir).
-# --curriculum enables the DoReMi re-glide "glide" pipeline.
+# Curriculum (DoReMi re-glide) is always on in train_san.py — no flag needed
+# (--curriculum was removed when curriculum-only mode was enforced).
 # Data reads the LOCAL _shards_final copy (easy/medium/hard/gold).
 # 12L + B=8 = x-small's ~31k tok/s config. The checkpoint is 12 layers; train_san
 # now auto-matches num_layers from the checkpoint, and --batch-size 8 gives the
@@ -19,7 +20,6 @@ echo "=== training launch $(date) ===" | tee -a "$LOG"
 nohup python3 -u train_san.py \
   --resume /home/kenpeter/work/coder/checkpoints/san/san_latest.pt \
   --checkpoint-dir /home/kenpeter/work/coder/checkpoints/san \
-  --curriculum \
   --data-dir /home/kenpeter/work/data/_shards_final \
   --num-layers 12 \
   --batch-size 8 \

@@ -1000,7 +1000,7 @@ reasons over raw numbers; verification via forward passes.*
 
 **Goal:** Make the SAN coder (31M params, 12 layers) pass HumanEval coding evaluation.
 
-**Bot:** `outer_loop_bot.py` — runs every 60 seconds, driven by Nemotron Nano 12B VL model on llama-server (port 8189).
+**Bot:** `outer_loop_bot.py` — runs every **30 minutes** via cron (`*/30 * * * *`), driven by Nemotron Nano 12B VL model on llama-server (port 8189). Also supports `--once` flag for single-run cron mode.
 
 ### ✅ CAN DO
 
